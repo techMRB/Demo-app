@@ -1,0 +1,146 @@
+openapi: 3.0.3
+info:
+  title: Blog Application API
+  version: 1.0.0
+
+servers:
+  - url: /
+
+paths:
+  /api/auth/login:
+    post:
+      summary: Sign in with email and password
+      description: Issues tokens after validating creds and confirming email verification.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                  minLength: 6
+            example:
+              email: abc@example.com
+              password: replace-it-with-a-test-password
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginSuccess"
+              example:
+                statusCode: 200
+                message: Login Successful
+                token_type: Bearer
+                expired_in: 900
+                users:
+                  id: user_123
+                  name: testName
+                  email: text@example.com
+                  contact: 1234567890
+                  role: role
+                  permissions: permissionKeys
+                  isVerified: true
+                  profileImage: {}
+        "401":
+          description: Missing or Invalid request fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginError"
+              example:
+                statusCode: 401
+                success: false
+                errorCode: INVALID_CREDENTIALS
+                message: Invalid email or password
+        "403":
+          description: Email address is not verfied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginError"
+              example:
+                statusCode: 403
+                success: false
+                errorCode: EMAIL_NOT_VERIFIED
+                message: Email address is not verified yet. Please verify your email before logging in.
+        "404":
+          description: Wrong or unregistered Email prvided
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginError"
+              example:
+                statusCode: 404
+                success: false
+                errorCode: USER_NOT_FOUND
+                message: Entered email does not exist. Please enter correct one.
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginError"
+              example:
+                statusCode: 500
+                success: false
+                errorCode: INTERNAL_ERROR
+                message: An unexpected error occurred.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginSuccess:
+      type: object
+      required:
+        [statusCode, message, token_type, expired_in, accessToken, refreshToken]
+      properties:
+        statusCode: { type: integer }
+        message: { type: string }
+        token_type: { type: string }
+        expired_in: { type: integer }
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        user:
+          type: object
+          required:
+            [
+              id,
+              name,
+              email,
+              contact,
+              role,
+              permissions,
+              isVerified,
+              profileImage,
+            ]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            email: { type: string }
+            contact: { type: string }
+            role: { type: string }
+            permissions: { type: array }
+            isVerified: { type: boolean }
+            profileImage: { type: object }
+    LoginError:
+      type: object
+      required: [statusCode, success, errorCode, message]
+      properties:
+        statusCode: { type: integer }
+        success: { type: boolean }
+        errorCode: { type: string }
+        message: { type: string }
