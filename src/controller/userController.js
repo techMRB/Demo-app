@@ -8,6 +8,22 @@ import { successResponse, errorResponse } from "../utils/apiRespnse.js";
 import { processProfileImage, deleteProfileImages, hasImage } from "../services/imageService.js";
 
 dotenv.config();
+
+const EMPTY_PROFILE_IMAGE = {
+  original: null,
+  mobile: null,
+  tablet: null,
+  laptop: null,
+  desktop: null,
+  updatedAt: null,
+}
+
+// Fields nobody can set through req.body
+// (profileImage is changes only via file upload/ removeImage flag)
+const ALWAYS_PROTECTED = ["_id", "userRole", "profileImage", "removeImage"];
+
+// Fields only Admin can set through req.body
+const ADMIN_ONLY_FIELDS = ["userRole", "userPassword"];
 // Create a new user
 
 const EMPTY_PROFILE_IMAGE = {
@@ -239,6 +255,11 @@ export const updateUser = async (req, res) => {
       user: user.toSafeJSON(),
     });
   } catch (error) {
+    // Remove new files only if they were never linked to the user
+    if (newImages && !committed) {
+      await deleteProfileImages(newImages).catch(() => { })
+    }
+    console.error("updateUser error:", error)
     return errorResponse(
       res,
       error.status || 500,
@@ -290,6 +311,7 @@ export const updateUserRole = async (req, res) => {
 // delete user
 export const deleteUser = async (req, res) => {
   try {
+
     if (req.params.id === req.user.id) {
       return errorResponse(
         res,
@@ -311,6 +333,7 @@ export const deleteUser = async (req, res) => {
     }
     return successResponse(res, 200, "User deleted successfully");
   } catch (error) {
+    console.error("deleteUser error:", error)
     return errorResponse(
       res,
       error.status || 500,
