@@ -46,7 +46,7 @@ const run = async () => {
     await Permission.findOneAndUpdate(
       { key: p.key },
       { $set: p },
-      { upsert: true, returnDocument: "after" },
+      { upsert: true, returnDocument: "before" },
     );
   }
 
