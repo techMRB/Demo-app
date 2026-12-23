@@ -105,6 +105,7 @@ userSchema.methods.toSafeJSON = function () {
     role: roleIsPopulated ? this.userRole.name : this.userRole,
     permissions: permissionKeys,
     isVerified: this.isVerified,
+    profileImage: this.profileImage, 
   };
 };
 
