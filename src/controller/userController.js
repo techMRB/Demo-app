@@ -1,14 +1,31 @@
 import User from "../models/user.js";
 import { sendEmail } from "../utils/email.js";
-import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import Role from "../models/role.js";
 import { POPULATE_ROLE } from "../utils/constants.js";
 import { successResponse, errorResponse } from "../utils/apiRespnse.js";
+import { processProfileImage, deleteProfileImages, hasImage } from "../services/imageService.js";
 
 dotenv.config();
 // Create a new user
+
+const EMPTY_PROFILE_IMAGE = {
+  original: null,
+  mobile: null,
+  tablet: null,
+  laptop: null,
+  desktop: null,
+  updatedAt: null,
+}
+
+// Fields nobody can set through req.body
+// (profileImage is changes only via file upload/ removeImage flag)
+const ALWAYS_PROTECTED = ["_id", "userRole", "profileImage", "removeImage"];
+
+// Fields only Admin can set through req.body
+const ADMIN_ONLY_FIELDS = ["userRole", "userPassword"];
+
 export const createUser = async (req, res) => {
   try {
     const defaultRole = await Role.findOne({ name: "user" });
@@ -146,15 +163,80 @@ export const getUserById = async (req, res) => {
 
 //updat user details
 export const updateUser = async (req, res) => {
+  let newImages = null;
+  let committed = false;
   try {
-    const user = await User.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-    });
-    if (!user) {
+    const userId = req.params.id;
+    const isAdmin = req.user?.role === 'admin'
+
+    if (!isAdmin && userId !== req.user.id) {
+      return errorResponse(
+        res,
+        403,
+        "You do not have permission to update this user",
+        "FORBIDDEN",
+      );
+    }
+
+    const updates = { ...req.body };
+    ALWAYS_PROTECTED.forEach((field) => delete updates[field]);
+    if (isAdmin) {
+      ADMIN_ONLY_FIELDS.forEach((field) => delete updates[field]);
+    }
+
+    const removeImage = req.body.removeImage === true || req.body.removeImage === "true";
+    if (req.file && removeImage) {
+      return errorResponse(
+        res,
+        400,
+        "Cannot upload a new image and remove the existing one at the same time",
+        "INVALID_IMAGE_UPDATE",
+      );
+    }
+    if (req.file) {
+      const userExists = await User.findById(userId);
+      if (!userExists) {
+        return errorResponse(res, 404, "User not found", "USER_NOT_FOUND");
+      }
+      newImages = await processProfileImage(req.file.buffer, userId);
+      updates.profileImage = newImages;
+    } else if (removeImage) {
+      updates.profileImage = EMPTY_PROFILE_IMAGE;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return errorResponse(
+        res,
+        400,
+        "No valid fields to update",
+        "NO_VALID_UPDATES",
+      );
+    }
+
+    const previous = await User.findByIdAndUpdate(userId, { $set: updates }, { returnDocument: 'before', runValidators: true, projection: { profileImage: 1 }, lean: true });
+    if (!previous) {
+      if (newImages) await deleteProfileImages(newImages);
       return errorResponse(res, 404, "User not found", "USER_NOT_FOUND");
     }
-    return successResponse(res, 200, "User details updated successfully", {
-      user: user,
+
+    committed = true;
+
+    const hadImage = hasImage(previous.profileImage);
+    if ((req.file || removeImage) && hadImage) {
+      try {
+        await deleteProfileImages(previous.profileImage);
+      }
+      catch (cleanupError) {
+        console.error('Failed to cleanup old profile images:', cleanupError);
+      }
+    }
+
+    const user = await User.findById(userId).populate(POPULATE_ROLE);
+    let message = "User details updated successfully";
+    if (req.file) message = "User details and profile image updated successfully";
+    else if (removeImage) message = "User details updated and profile image removed successfully";
+    return successResponse(res, 200, message, {
+      user: user.toSafeJSON(),
     });
   } catch (error) {
     return errorResponse(
@@ -164,7 +246,7 @@ export const updateUser = async (req, res) => {
       error.errorCode,
     );
   }
-};
+}
 
 export const updateUserRole = async (req, res) => {
   try {
@@ -219,6 +301,13 @@ export const deleteUser = async (req, res) => {
     const user = await User.findByIdAndDelete(req.params.id);
     if (!user) {
       return errorResponse(res, 404, "User not found", "USER_NOT_FOUND");
+    }
+    if (hasImage(user.profileImage)) {
+      try {
+        await deleteProfileImages(user.profileImage);
+      } catch (cleanupError) {
+        console.error('Failed to cleanup profile images for deleted user:', cleanupError);
+      }
     }
     return successResponse(res, 200, "User deleted successfully");
   } catch (error) {

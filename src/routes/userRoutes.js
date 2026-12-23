@@ -9,6 +9,7 @@ import {
   updateUserRole,
 } from "../controller/userController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { uploadProfileImage } from "../middleware/imageMiddleware.js";
 import {
   requireFreshSession,
   hasPermission,
@@ -31,6 +32,7 @@ router.put(
   protect,
   requireFreshSession,
   hasPermission("user:update"),
+  uploadProfileImage,
   updateUser,
 );
 router.delete(
