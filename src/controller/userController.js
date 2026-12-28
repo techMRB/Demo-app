@@ -5,7 +5,11 @@ import dotenv from "dotenv";
 import Role from "../models/role.js";
 import { POPULATE_ROLE } from "../utils/constants.js";
 import { successResponse, errorResponse } from "../utils/apiRespnse.js";
-import { processProfileImage, deleteProfileImages, hasImage } from "../services/imageService.js";
+import {
+  processProfileImage,
+  deleteProfileImages,
+  hasImage,
+} from "../services/imageService.js";
 
 dotenv.config();
 
@@ -16,7 +20,7 @@ const EMPTY_PROFILE_IMAGE = {
   laptop: null,
   desktop: null,
   updatedAt: null,
-}
+};
 
 // Fields nobody can set through req.body
 // (profileImage is changes only via file upload/ removeImage flag)
@@ -24,27 +28,12 @@ const ALWAYS_PROTECTED = ["_id", "userRole", "profileImage", "removeImage"];
 
 // Fields only Admin can set through req.body
 const ADMIN_ONLY_FIELDS = ["userRole", "userPassword"];
-// Create a new user
 
-const EMPTY_PROFILE_IMAGE = {
-  original: null,
-  mobile: null,
-  tablet: null,
-  laptop: null,
-  desktop: null,
-  updatedAt: null,
-}
-
-// Fields nobody can set through req.body
-// (profileImage is changes only via file upload/ removeImage flag)
-const ALWAYS_PROTECTED = ["_id", "userRole", "profileImage", "removeImage"];
-
-// Fields only Admin can set through req.body
-const ADMIN_ONLY_FIELDS = ["userRole", "userPassword"];
 
 export const createUser = async (req, res) => {
   try {
     const defaultRole = await Role.findOne({ name: "user" });
+
     if (!defaultRole) {
       return errorResponse(
         res,
@@ -53,34 +42,59 @@ export const createUser = async (req, res) => {
         "ROLE_NOT_FOUND",
       );
     }
+
     req.body.userRole = defaultRole._id;
+
     const token = jwt.sign(
       { email: req.body.userEmail },
       process.env.JWT_SECRET,
       { expiresIn: "24h" },
     );
+
     const user = await User.create(req.body);
+
     await user.populate(POPULATE_ROLE);
-    if (user) {
-      const subject = "Welcome to Demo App - Please Verify Your Email";
-      const html = `
-                <p>Hello ${user.userName},</p>
-                <p>Welcome to the Demo App.<p/> 
-                <p>Please verify your email by clicking the button below:</p>
-                <a href="http://localhost:3000/verify-email/${token}" style="display: inline-block; padding: 10px 20px; font-size: 16px; color: #fff; background-color: #007bff; text-decoration: none; border-radius: 5px;">Verify Email</a>
-                <p>This token will expire in 24 hours.</p>
-                <p>Thank you for joining us!</p>
-                <p>Best regards,<br>Demo App Team</p>
-            `;
+
+    const subject = "Welcome to Demo App - Please Verify Your Email";
+
+    const html = `
+      <p>Hello ${user.userName},</p>
+      <p>Welcome to the Demo App.</p>
+      <p>Please verify your email by clicking the button below:</p>
+      <a href="http://localhost:3000/verify-email/${token}">
+        Verify Email
+      </a>
+      <p>This token will expire in 24 hours.</p>
+      <p>Thank you for joining us!</p>
+      <p>Best regards,<br>Demo App Team</p>
+    `;
+
+    try {
       await sendEmail(user.userEmail, subject, html);
+    } catch (emailError) {
+      console.error("Email delivery failed:", emailError);
+
+      return errorResponse(
+        res,
+        503,
+        "User registered successfully, but verification email could not be sent. Please try again later.",
+        "EMAIL_DELIVERY_FAILED",
+      );
     }
 
-    return successResponse(res, 201, "User created successfully", {
-      user: user.toSafeJSON(),
-    });
+    return successResponse(
+      res,
+      201,
+      "User registered successfully. A verification email has been sent to your registered email address. Please verify your email to activate your account.",
+      {
+        user: user.toSafeJSON(),
+      },
+    );
+
   } catch (error) {
     if (error.code === 11000) {
       const duplicateField = Object.keys(error.keyPattern)[0];
+
       if (duplicateField === "userEmail") {
         return errorResponse(
           res,
@@ -89,6 +103,7 @@ export const createUser = async (req, res) => {
           "DUPLICATE_EMAIL",
         );
       }
+
       if (duplicateField === "userContact") {
         return errorResponse(
           res,
@@ -98,11 +113,12 @@ export const createUser = async (req, res) => {
         );
       }
     }
+
     return errorResponse(
       res,
       error.status || 500,
       error.message || "Internal server error",
-      error.errorCode,
+      error.errorCode || "INTERNAL_SERVER_ERROR",
     );
   }
 };
@@ -183,7 +199,7 @@ export const updateUser = async (req, res) => {
   let committed = false;
   try {
     const userId = req.params.id;
-    const isAdmin = req.user?.role === 'admin'
+    const isAdmin = req.user?.role === "admin";
 
     if (!isAdmin && userId !== req.user.id) {
       return errorResponse(
@@ -200,7 +216,8 @@ export const updateUser = async (req, res) => {
       ADMIN_ONLY_FIELDS.forEach((field) => delete updates[field]);
     }
 
-    const removeImage = req.body.removeImage === true || req.body.removeImage === "true";
+    const removeImage =
+      req.body.removeImage === true || req.body.removeImage === "true";
     if (req.file && removeImage) {
       return errorResponse(
         res,
@@ -229,7 +246,16 @@ export const updateUser = async (req, res) => {
       );
     }
 
-    const previous = await User.findByIdAndUpdate(userId, { $set: updates }, { returnDocument: 'before', runValidators: true, projection: { profileImage: 1 }, lean: true });
+    const previous = await User.findByIdAndUpdate(
+      userId,
+      { $set: updates },
+      {
+        returnDocument: "before",
+        runValidators: true,
+        projection: { profileImage: 1 },
+        lean: true,
+      },
+    );
     if (!previous) {
       if (newImages) await deleteProfileImages(newImages);
       return errorResponse(res, 404, "User not found", "USER_NOT_FOUND");
@@ -241,25 +267,26 @@ export const updateUser = async (req, res) => {
     if ((req.file || removeImage) && hadImage) {
       try {
         await deleteProfileImages(previous.profileImage);
-      }
-      catch (cleanupError) {
-        console.error('Failed to cleanup old profile images:', cleanupError);
+      } catch (cleanupError) {
+        console.error("Failed to cleanup old profile images:", cleanupError);
       }
     }
 
     const user = await User.findById(userId).populate(POPULATE_ROLE);
     let message = "User details updated successfully";
-    if (req.file) message = "User details and profile image updated successfully";
-    else if (removeImage) message = "User details updated and profile image removed successfully";
+    if (req.file)
+      message = "User details and profile image updated successfully";
+    else if (removeImage)
+      message = "User details updated and profile image removed successfully";
     return successResponse(res, 200, message, {
       user: user.toSafeJSON(),
     });
   } catch (error) {
     // Remove new files only if they were never linked to the user
     if (newImages && !committed) {
-      await deleteProfileImages(newImages).catch(() => { })
+      await deleteProfileImages(newImages).catch(() => { });
     }
-    console.error("updateUser error:", error)
+    console.error("updateUser error:", error);
     return errorResponse(
       res,
       error.status || 500,
@@ -267,7 +294,7 @@ export const updateUser = async (req, res) => {
       error.errorCode,
     );
   }
-}
+};
 
 export const updateUserRole = async (req, res) => {
   try {
@@ -311,7 +338,6 @@ export const updateUserRole = async (req, res) => {
 // delete user
 export const deleteUser = async (req, res) => {
   try {
-
     if (req.params.id === req.user.id) {
       return errorResponse(
         res,
@@ -328,12 +354,15 @@ export const deleteUser = async (req, res) => {
       try {
         await deleteProfileImages(user.profileImage);
       } catch (cleanupError) {
-        console.error('Failed to cleanup profile images for deleted user:', cleanupError);
+        console.error(
+          "Failed to cleanup profile images for deleted user:",
+          cleanupError,
+        );
       }
     }
     return successResponse(res, 200, "User deleted successfully");
   } catch (error) {
-    console.error("deleteUser error:", error)
+    console.error("deleteUser error:", error);
     return errorResponse(
       res,
       error.status || 500,
